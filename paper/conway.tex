@@ -1,0 +1,351 @@
+\documentclass[11pt,a4paper]{amsart}
+\usepackage{amssymb,amsthm,mathtools}
+\usepackage[no-math]{fontspec}
+\setmonofont{DejaVuSansMono.ttf}[Scale=0.82]
+\usepackage[margin=27mm]{geometry}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\las}{\lambda}
+\newcommand{\lean}[1]{\texttt{#1}}
+\newcommand{\w}[1]{\mathtt{#1}}
+\newcommand{\len}[1]{\lvert #1\rvert}
+\newcommand{\paperdate}{13 December 2026}
+\newcommand{\searchdate}{13 December 2026}
+
+\title[Conway's Cosmological Theorem in Lean]{A machine-checked proof of Conway's Cosmological Theorem for the look-and-say sequence, with the sharp bound 24}
+
+\author{Claude Fable 5}
+\thanks{Claude Fable 5 is an AI model made by Anthropic (model ID \texttt{claude-fable-5-2}).
+The work was commissioned by Dr.\ Marc Potempa; see the statement on authorship and status in
+Section~\ref{sec:status}. Lean sources: \url{https://github.com/MarcPotempa/conway-cosmological-lean-proof}}
+\date{\paperdate}
+
+\begin{document}
+
+\begin{abstract}
+The look-and-say sequence $\w{1},\w{11},\w{21},\w{1211},\w{111221},\dots$ is obtained by reading each term
+aloud. Conway's Cosmological Theorem says that every starting word decays, after at most $24$ steps, into a
+compound of $92$ common elements and two families of transuranic elements, and that $24$ cannot be improved.
+The original proofs are lost; the published proofs rely on computer programs. We describe a proof that is
+formalized in Lean~4 with Mathlib and checked by the Lean kernel, for arbitrary starting words over the natural
+numbers and with the sharp bound. It follows the automata approach of Lairez and Storozhenko: for each day
+$k\le 24$ a finite automaton describes the pieces of all $k$-day-old words, and the step from one day to the
+next is a finite check, carried out inside the kernel by a checker that is proved correct in Lean. The theorem
+is not new; to our knowledge this is its first complete verification in a proof assistant.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction and result}
+
+Write a finite word of digits as a sequence of maximal runs and replace every run of $k$ copies of $d$ by the
+two digits $k$, $d$: this is one \emph{look-and-say step}, or \emph{derivation}. Starting from $\w{1}$ one
+gets $\w{11}$ (``one $\w 1$''), $\w{21}$ (``two $\w 1$s''), $\w{1211}$, $\w{111221}$, $\w{312211}$,
+$\w{13112221}$ and so on. J.~H.~Conway analysed this process for arbitrary starting words \cite{conway}. He
+called a word a \emph{compound} of two words if it is their concatenation and the two parts never influence
+each other in any later derivation, and an \emph{atom} if it cannot be split in this way. He found $92$ atoms,
+the \emph{common elements}, which he named after the chemical elements from hydrogen ($\w{22}$) to uranium
+($\w 3$), such that the derivation of a common element is a compound of common elements, and two further
+families, the \emph{transuranic elements}
+\begin{align*}
+\mathrm{Pu}_d &= \w{31221132221222112112322211}\,d, &
+\mathrm{Np}_d &= \w{1311222113321132211221121332211}\,d,
+\end{align*}
+one isotope for every number $d$ other than $1,2,3$. He stated:
+
+\medskip
+\noindent\textbf{Cosmological Theorem.} \emph{There is a number $N$ such that every word, after $N$ or more
+derivations, is a compound of common and transuranic elements. One can take $N=24$, and not less.}
+\medskip
+
+The first proofs, by Conway and R.~Parker and by M.~Guy (who obtained $N=24$), were never published and are
+lost \cite{conway}. Ekhad and Zeilberger \cite{ez} gave a proof by a Maple program, with $N=29$. Litherland
+\cite{litherland} proved $N=24$ with a reduction to $3360$ cases checked by C programs, and Watkins
+\cite{watkins} gave a proof by abstract interpretation in Haskell. Lairez and Storozhenko \cite{ls} recently
+gave a proof by automata theory: the set of atoms that can occur after $n$ derivations is recognised by a
+finite automaton, computed by composing and minimising transducers, and the automata for $n=24$ and $n=25$
+coincide.
+
+All these proofs depend on the correctness of programs, or of general-purpose automata software, that are not
+themselves verified. The present note describes a proof in which this dependency is removed: everything,
+including the case analysis, is checked by the kernel of the Lean~4 proof assistant \cite{lean,mathlib}.
+
+\begin{theorem}[Lean: \lean{Conway.cosmological}, \lean{Conway.cosmological\_forever}]\label{thm:main}
+Let $x$ be a finite word of natural numbers and $n\ge 24$. Then the $n$-th derivation of $x$ is a
+concatenation $w_1w_2\cdots w_r$ of common and transuranic elements such that for every $m\ge 0$ the $m$-th
+derivation of $w_1\cdots w_r$ is the concatenation of the $m$-th derivations of $w_1,\dots,w_r$.
+\end{theorem}
+
+\begin{theorem}[Lean: \lean{Conway.not\_cosmological\_23}]\label{thm:sharp}
+The $23$rd derivation of $\w{333222112}$ is not a compound of common and transuranic elements.
+\end{theorem}
+
+Here every natural number counts as one ``digit''; this includes $0$ and numbers above $9$, so that for
+instance twelve $\w 1$s are read as the two digits $12$, $1$. The precise formal statements are given in
+Section~\ref{sec:statement}.
+
+We searched for earlier formalizations on \searchdate{}, with web searches for Lean, Coq, Isabelle and
+other systems and with a search of the repositories on GitHub. There are two related developments, one in Lean
+\cite{wwylele} and one in Coq \cite{norton}, which formalize the look-and-say sequence, the decay table of the
+elements and parts of the splitting theory. We did not find a formal proof of the Cosmological Theorem for
+arbitrary starting words.
+
+\section{Definitions and formal statement}\label{sec:statement}
+
+Words are lists of natural numbers. The derivation $\las$ is defined in Lean by recursion on the word, adding
+one digit on the left at a time:
+{\small\begin{verbatim}
+def las : List ℕ → List ℕ
+  | [] => []
+  | d :: R =>
+    match las R with
+    | c :: x :: rest =>
+        if x = d then (c + 1) :: x :: rest else 1 :: d :: c :: x :: rest
+    | _ => [1, d]
+\end{verbatim}}
+That this is the usual operation is the content of \lean{las\_replicate\_append}: if $R$ does not start with
+$d$, then $\las(d^{k+1}R)=(k+1)\,d\,\las(R)$. Together with $\las(\varepsilon)=\varepsilon$ this determines
+$\las$.
+
+\begin{definition}
+For a digit $d$ and a word $v$, \lean{NeverStarts d v} means that no derivation $\las^n(v)$, $n\ge 0$, starts
+with $d$. A list of words $w_1,\dots,w_r$ \emph{splits} (\lean{Splits}) if for every $i<r$ and the last digit
+$d$ of $w_i$ we have \lean{NeverStarts d} $w_{i+1}$.
+\end{definition}
+
+If the last digit of $u$ is not the first digit of $v$, then $\las(uv)=\las(u)\las(v)$, and $\las$ does not
+change the last digit of a word. Hence for a splitting list of non-empty words all derivations can be computed
+part by part (\lean{iterate\_las\_flatten}), which is Conway's notion of a compound.
+The predicate \lean{IsElement w} says that $w$ is one of the $92$ words of the explicit list
+\lean{commonElements}, or $w=\mathrm{Pu}_d$ or $w=\mathrm{Np}_d$ for some $d\notin\{1,2,3\}$. With these
+definitions the theorems read
+{\small\begin{verbatim}
+theorem cosmological (x : List ℕ) (n : ℕ) (hn : 24 ≤ n) :
+    ∃ ws : List (List ℕ),
+      (∀ w ∈ ws, IsElement w) ∧ las^[n] x = ws.flatten ∧ Splits ws
+
+theorem not_cosmological_23 :
+    ¬ ∃ ws : List (List ℕ), (∀ w ∈ ws, IsElement w) ∧
+        las^[23] [3, 3, 3, 2, 2, 2, 1, 1, 2] = ws.flatten ∧ Splits ws
+\end{verbatim}}
+and \lean{cosmological\_forever} replaces \lean{Splits ws} by the statement that
+$\las^m(\las^n(x))$ is the concatenation of the $\las^m(w_i)$ for all $m$. The file \lean{Challenge.lean}
+contains exactly these definitions and statements and nothing else.
+
+As a check on the definitions, the file \lean{Sanity.lean} proves statements that are not needed for the
+theorems: the first terms of the sequence; the $92$ common elements are distinct; the derivation of a common
+element is a splitting concatenation of common elements (\lean{common\_decay}); and, for $d\ne 1$,
+$\las(\mathrm{Pu}_d)=\mathrm{Np}_d$ and
+$\las(\mathrm{Np}_d)=\mathrm{Hf}\,\mathrm{Pa}\,\mathrm{H}\,\mathrm{Ca}\,\mathrm{Pu}_d$.
+
+\section{The proof}
+
+Throughout, automata read words from right to left. This matches the recursive definition of $\las$, which
+processes a word from its right end.
+
+\subsection{One day}
+A word of the form $\las(x)$ has even length and, read as pairs (count, digit), no two consecutive pairs with
+the same digit. Consequently it has no run of four equal digits (\lean{noQuad\_las}); this is Conway's One-Day
+Theorem in the form needed here. All counts in the derivation of such a word are at most $3$.
+
+\subsection{A local splitting rule}
+Conway's Splitting Theorem characterises the places where a word that is at least two days old can be cut. We
+only need one direction, in a form that makes no assumption on the word. Define a Boolean function
+$\mathrm{nt}(v)$ (``never two'') by cases on the first digit $a$ of $v=aR$:
+\begin{itemize}[leftmargin=2em]
+\item $a=1$: $v$ starts with $\w 1\,x$, $x\ne 1$, not followed by $x$; or $v$ starts with $\w{111}$ not
+followed by $\w 1$;
+\item $a=3$: $R$ does not start with $\w 3$ and the first run of $R$ does not have length $3$;
+\item $a=2$: never;
+\item $a\notin\{1,2,3\}$: $R$ does not start with $a$ and the first run of $R$ has length at most $3$.
+\end{itemize}
+Then $\mathrm{nt}(v)$ implies that $v$ does not start with $\w 2$ and that $\mathrm{nt}(\las(v))$ holds
+(\lean{nt\_step}), so no derivation of $v$ starts with $\w 2$. The rule $\mathrm{fires}(d,R)$ for a digit $d$
+followed by a word $R$ is:
+\begin{itemize}[leftmargin=2em]
+\item $d=2$: $\mathrm{nt}(R)$;
+\item $d\in\{1,3\}$: $R=\w{22}R'$ with $R'$ empty or $\mathrm{nt}(R')$;
+\item otherwise: $R$ starts with $1$, $2$ or $3$ and its first run has length at most $3$.
+\end{itemize}
+
+\begin{lemma}[\lean{fires\_sound}]\label{lem:fires}
+If $\mathrm{fires}(d,R)$ holds, then no derivation of $R$ starts with $d$.
+\end{lemma}
+
+The rule depends only on $d$ and the first seven digits of $R$ (\lean{fires\_take}). Let
+$\mathrm{pieces}(w)$ be the list of words obtained by cutting $w$ at every position where the rule fires. By
+Lemma~\ref{lem:fires} it is a splitting list with concatenation $w$ (\lean{splits\_pieces}). We do not prove
+that the pieces are atoms; this is not needed.
+
+\subsection{Automata and the daily check}
+A deterministic automaton $A$ is given by a partial transition function on states (natural numbers, initial
+state $0$) and a set of accepting states. Call a word a \emph{compound over $A$} if it is the concatenation of
+a splitting list of non-empty words accepted by $A$ (\lean{Comp}).
+
+\begin{lemma}[\lean{Comp.step}]\label{lem:step}
+Let $A$, $A'$ be automata such that for every non-empty word $a$ accepted by $A$ all pieces of $\las(a)$ are
+accepted by $A'$. If $w$ is a compound over $A$, then $\las(w)$ is a compound over $A'$.
+\end{lemma}
+
+Indeed, if $w=u_1\cdots u_r$ splits, then $\las(w)=\las(u_1)\cdots\las(u_r)$, each $\las(u_i)$ is cut into its
+pieces, and the list of all pieces splits: inside each $\las(u_i)$ by Lemma~\ref{lem:fires}, and across the old
+boundaries because the last digit of $\las(u_i)$ is that of $u_i$ and the first piece of $\las(u_{i+1})$
+starts the word $\las(u_{i+1})$, whose first piece determines the first digit of all its derivations.
+
+The hypothesis of Lemma~\ref{lem:step} is a statement about infinitely many words $a$, but it can be decided by
+a finite computation. While $A$ reads $a$ from the right, one can compute along with it: the pending run
+$(c,x)$ of the input (its count is not final yet), the first seven digits of the part of $\las(a)$ already
+produced, the state of $A'$ on the piece that is currently being read, and a flag saying whether all completed
+pieces were accepted. This is a deterministic machine with finitely many reachable states, the \emph{product}
+of $A$, the look-and-say transducer, the splitting rule and $A'$. The hypothesis holds if in every reachable
+product state in which $A$ accepts, the flag is set and $A'$ accepts the last piece after the pending run has
+been written out.
+
+In Lean the product states are encoded as natural numbers (\lean{enc}, \lean{dec}), and a certificate is a
+binary search tree $t$ of such numbers. The function \lean{closureCheck A A' t} verifies that $t$ contains the
+initial product state, that $t$ is closed under the transitions for the letters $1,\dots,5$, and that every
+state in $t$ satisfies the acceptance condition.
+
+\begin{proposition}[\lean{closure\_sound}]\label{prop:closure}
+If $A$ has no transitions for letters outside $\{1,\dots,5\}$ and \lean{closureCheck A A' t = true}, then for
+every non-empty word $a$ accepted by $A$ all pieces of $\las(a)$ are accepted by $A'$.
+\end{proposition}
+
+The tree need not be the exact set of reachable states and it need not be a correct search tree: if the
+membership test fails where it should succeed, the check fails, and soundness is not affected.
+
+\subsection{Day one and arbitrary digits}
+Digits other than $1,2,3$ can occur in $\las(x)$ (as digits of $x$, or as counts of long runs of $x$), but
+they never arise as counts afterwards. What matters about them is only which neighbours are equal. Say that two
+words $u$, $v$ of the same length have the \emph{same pattern} (\lean{Sim}) if at every position either both
+digits are outside $\{1,2,3\}$ or the digits are equal, and neighbouring digits of $u$ are equal exactly when
+the corresponding digits of $v$ are. If $u$ has no run of four, then $\las(u)$ and $\las(v)$ again have the
+same pattern (\lean{Sim.derive}), and a splitting of $v$ into parts induces a splitting of $u$ at the same
+positions (\lean{neverStarts\_of\_sim}).
+
+Given $x\neq\varepsilon$, let $u=\las(x)$ and let $u'$ be the word obtained from $u$ by replacing, from right
+to left, every digit outside $\{1,2,3\}$ by $4$ or $5$ in such a way that the pattern is preserved
+(\lean{col}). The word $u'$ is accepted by an explicit automaton $A_1$ with fewer than $100$ states: $A_1$ accepts
+the non-empty words over $\{1,\dots,5\}$ of even length which, read as pairs
+$(c_1,a_1)(c_2,a_2)\cdots$, contain no consecutive pairs with $a_i=a_{i+1}\le 3$ or with
+$a_i=c_{i+1}=a_{i+1}$ (\lean{base\_accepts}).
+
+\subsection{The chain}
+Automata $A_2,\dots,A_{24}$ over the letters $1,\dots,5$ are given by explicit transition tables, together with
+certificates $t_1,\dots,t_{24}$ such that
+\[ \lean{closureCheck}\;A_k\;A_{k+1}\;t_k=\lean{true}\quad(1\le k\le 23),\qquad
+   \lean{closureCheck}\;A_{24}\;A_{24}\;t_{24}=\lean{true}. \]
+Each of these $24$ equations is proved by evaluating the left-hand side in the Lean kernel. By
+Proposition~\ref{prop:closure} and Lemma~\ref{lem:step}, $\las^{k-1}(u')$ is a compound over $A_k$ for
+$1\le k\le 24$, and $\las^{m}(u')$ is a compound over $A_{24}$ for all $m\ge 23$.
+
+Table~\ref{tab:sizes} lists the sizes. Informally, $A_k$ describes the parts into which $k$-day-old words over
+$\{1,\dots,5\}$ fall apart, and possibly more words; formally, only the inclusions verified by the certificates
+are used.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}rrr@{\qquad}rrr@{\qquad}rrr@{}}
+\toprule
+$k$ & states of $A_k$ & $|t_k|$ & $k$ & states of $A_k$ & $|t_k|$ & $k$ & states of $A_k$ & $|t_k|$\\
+\midrule
+ 1 &  -- & 64\,993 &  9 & 422 & 658 & 17 & 272 & 429\\
+ 2 & 109 &  3\,535 & 10 & 334 & 543 & 18 & 274 & 427\\
+ 3 & 229 &  2\,569 & 11 & 292 & 486 & 19 & 276 & 422\\
+ 4 & 350 &  2\,016 & 12 & 295 & 482 & 20 & 278 & 422\\
+ 5 & 465 &  1\,768 & 13 & 300 & 474 & 21 & 272 & 415\\
+ 6 & 548 &  1\,538 & 14 & 309 & 481 & 22 & 264 & 403\\
+ 7 & 602 &  1\,230 & 15 & 284 & 455 & 23 & 258 & 400\\
+ 8 & 561 &     948 & 16 & 270 & 431 & 24 & 252 & 397\\
+\bottomrule
+\end{tabular}
+\caption{Number of states of $A_k$ and number of product states in the certificate $t_k$ for the step from day
+$k$ to day $k+1$ (for $k=24$: from $A_{24}$ to $A_{24}$). In total $85\,922$ product states.}\label{tab:sizes}
+\end{table}
+
+\subsection{Day 24}
+The language of $A_{24}$ is finite. The kernel verifies that no path from the initial state of $A_{24}$ has
+length $43$ or more, enumerates all accepted words, and checks that each of them is one of the $92$ common
+elements or one of $\mathrm{Pu}_4,\mathrm{Pu}_5,\mathrm{Np}_4,\mathrm{Np}_5$ (\lean{lang24}). Hence for
+$m\ge 23$ the word $\las^m(u')$ is a splitting concatenation of these $96$ words. Since $\las^m(u)$ and
+$\las^m(u')$ have the same pattern, $\las^m(u)$ splits at the same positions into words with the same patterns
+as these, and a word with the same pattern as a common element is equal to it, while a word with the same
+pattern as $\mathrm{Pu}_4$ is $\mathrm{Pu}_d$ for some $d\notin\{1,2,3\}$ (\lean{transfer}). As
+$\las^{m+1}(x)=\las^m(u)$, this proves Theorem~\ref{thm:main}.
+
+\subsection{Sharpness}
+Let $y$ be the $23$rd derivation of $\w{333222112}$, a word of $714$ digits, all in $\{1,2,3\}$. Suppose $y$
+is a splitting concatenation of elements. They contain no digit outside $\{1,2,3\}$, so they are common
+elements. A search procedure goes through all ways to write $y$ as a concatenation of common elements and
+discards a way as soon as, at some boundary, the last digit of the left element equals the first digit of the
+right element or of its first or second derivation; such a boundary does not split. The procedure is proved
+complete (\lean{parse\_of\_splits}) and, evaluated in the kernel, finds no admissible decomposition. This
+proves Theorem~\ref{thm:sharp}. The word $\w{333222112}$ is an isotope of the element that Litherland
+\cite{litherland} calls thuselum; $y$ contains the atom $\w{3113112221133122211332}$, which is not an element
+and decays into elements on the next day.
+
+\section{How the automata were found, and how the proof is checked}
+
+The automata and certificates are produced by Python programs (directory \lean{gen/}, plain Python without
+external packages). Starting from $A_1$, it computes for each day the automaton of all pieces of derivations of
+accepted words by a subset construction, minimises it, and enumerates the reachable product states. It contains
+a line-by-line port of the Lean definitions of the splitting rule and of the product machine. None of this needs
+to be trusted: the Lean kernel checks the final certificates, not the program. Lean never executes compiled
+code for these checks; they are proved by \lean{decide +kernel}, that is, by evaluation in the kernel, and
+\lean{native\_decide} is not used. To keep kernel evaluation fast, each transition table is packed into a
+single natural number, and each certificate tree is split into subtrees of at most $128$ keys that are checked
+by separate lemmas, so that the files can be compiled in parallel.
+
+The main theorems depend only on the three standard axioms of Lean with Mathlib, namely \lean{propext},
+\lean{Quot.sound} and \lean{Classical.choice}. Building the project (Lean \lean{v4.27.0}, Mathlib \lean{v4.27.0}) takes about six
+minutes on a $16$-core machine, almost all of it for the certificate of the first day. The statements were
+also checked with the Comparator tool against \lean{Challenge.lean}, which ensures that the proved theorems
+have exactly the stated form and use only the permitted axioms.
+
+\section{Authorship and status}\label{sec:status}
+
+The proof, the Lean formalization, the programs and this text were produced by Claude Fable 5 (model ID
+\texttt{claude-fable-5-2}), an AI model made by Anthropic. The work was commissioned by Dr.\ Marc Potempa, who
+did not contribute to the mathematics.
+
+The proofs have been checked by the Lean kernel and by Comparator; no human has read them line by line, and
+this text has not been peer reviewed. What a reader has to check in order to trust the result is that the
+definitions and statements in \lean{Challenge.lean} express the Cosmological Theorem. The list of the $92$
+common elements in that file was compared with an independent computation (the closure of uranium under decay)
+and with the list in \cite{norton}. The theorem itself is due to Conway; its proof strategy here is that of Lairez and
+Storozhenko. The contribution of this work is the formal verification.
+
+\begin{thebibliography}{99}
+\bibitem{conway} J.~H.~Conway, \emph{The weird and wonderful chemistry of audioactive decay}, Eureka
+\textbf{46} (1986), 5--18; reprinted in: T.~M.~Cover, B.~Gopinath (eds.), Open Problems in Communication and
+Computation, Springer, 1987, 173--188.
+\bibitem{ez} S.~B.~Ekhad, D.~Zeilberger, \emph{Proof of Conway's lost cosmological theorem}, Electron.\ Res.\
+Announc.\ Amer.\ Math.\ Soc.\ \textbf{3} (1997), 78--82.
+\bibitem{litherland} R.~A.~Litherland, \emph{Conway's cosmological theorem}, manuscript, 2003,
+\url{https://oeis.org/A005150/a005150_3.pdf}.
+\bibitem{watkins} K.~Watkins, \emph{Abstract interpretation using laziness: proving Conway's lost cosmological
+theorem}, manuscript, 2006,\\ \url{https://www.cs.cmu.edu/~kw/pubs/conway.pdf}.
+\bibitem{ls} P.~Lairez, A.~Storozhenko, \emph{Conway's cosmological theorem and automata theory}, Amer.\
+Math.\ Monthly \textbf{132} (2025), arXiv:2409.20341,\\ \href{https://doi.org/10.1080/00029890.2025.2549225}{doi:10.1080/00029890.2025.2549225}.
+\bibitem{wwylele} \emph{LookAndSay}, Lean formalization of the look-and-say sequence and related theory,
+\url{https://github.com/wwylele/LookAndSay}.
+\bibitem{norton} C.~C.~Norton, \emph{conway-verified}, \url{https://github.com/CharlesCNorton/conway-verified}.
+\bibitem{lean} L.~de~Moura, S.~Ullrich, \emph{The Lean 4 theorem prover and programming language}, in:
+Automated Deduction -- CADE 28, Springer, 2021, 625--635.
+\bibitem{mathlib} The mathlib Community, \emph{The Lean mathematical library}, in: Proceedings of CPP 2020, ACM,
+2020, 367--381.
+\end{thebibliography}
+
+\end{document}
