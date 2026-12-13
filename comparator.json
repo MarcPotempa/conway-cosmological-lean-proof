@@ -1,0 +1,15 @@
+{
+    "challenge_module": "Challenge",
+    "solution_module": "Solution",
+    "theorem_names": [
+        "Conway.las_replicate_append",
+        "Conway.cosmological",
+        "Conway.cosmological_forever",
+        "Conway.not_cosmological_23"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ]
+}
